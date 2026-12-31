@@ -17,4 +17,8 @@ impl WaylandWindow {
     pub fn present(&mut self, _pixels: &[u32], _width: u32, _height: u32) {
         unimplemented!()
     }
+
+    pub fn size(&self) -> (u32, u32) {
+        unimplemented!()
+    }
 }

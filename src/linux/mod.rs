@@ -45,4 +45,11 @@ impl Window {
             Backend::Wayland(_) => None,
         }
     }
+
+    pub fn size(&self) -> (u32, u32) {
+        match &self.backend {
+            Backend::X11(w) => w.size(),
+            Backend::Wayland(w) => w.size(),
+        }
+    }
 }

@@ -141,6 +141,8 @@ pub struct X11Window {
     display: *mut c_void,
     window: c_ulong,
     wm_delete: c_ulong,
+    width: u32,
+    height: u32,
 }
 
 impl X11Window {
@@ -176,6 +178,8 @@ impl X11Window {
             display,
             window,
             wm_delete,
+            width,
+            height,
         })
     }
 
@@ -224,10 +228,16 @@ impl X11Window {
                     x: event.input.x,
                     y: event.input.y,
                 },
-                CONFIGURE_NOTIFY => Event::Resized {
-                    width: event.configure.width as u32,
-                    height: event.configure.height as u32,
-                },
+                CONFIGURE_NOTIFY => {
+                    let width = event.configure.width as u32;
+                    let height = event.configure.height as u32;
+                    if (width, height) == (self.width, self.height) {
+                        Event::Other // Moved or restacked, same size.
+                    } else {
+                        (self.width, self.height) = (width, height);
+                        Event::Resized { width, height }
+                    }
+                }
                 CLIENT_MESSAGE if event.client_message.data[0] as c_ulong == self.wm_delete => {
                     Event::CloseRequested
                 }
@@ -284,6 +294,11 @@ impl X11Window {
             window: self.window,
             screen: unsafe { XDefaultScreen(self.display) },
         }
+    }
+
+    /// Returns a tuple containing the width and height of the `Window`
+    pub fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
     }
 }
 
