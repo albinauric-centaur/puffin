@@ -1,9 +1,9 @@
 pub struct WaylandWindow;
-use crate::Event;
+use crate::{Error, Event};
 
 impl WaylandWindow {
-    pub fn new(_title: &str, _width: u32, _height: u32) -> Option<Self> {
-        None
+    pub fn new(_title: &str, _width: u32, _height: u32) -> Result<Self, Error> {
+        Err(Error::NoDisplay)
     }
 
     pub fn poll_event(&mut self) -> Option<Event> {

@@ -47,3 +47,26 @@ pub enum RawHandle {
         screen: std::ffi::c_int,
     },
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Error {
+    /// Could not connect to display server.
+    NoDisplay,
+    /// Width or height was zero.
+    InvalidSize,
+    /// Title contained a NUL byte.
+    InvalidTitle,
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Error::NoDisplay => "Could not connect to a display server.",
+            Error::InvalidSize => "Window width and height must be non-zero.",
+            Error::InvalidTitle => "Window title contains a NUL byte.",
+        })
+    }
+}
+
+impl std::error::Error for Error {}

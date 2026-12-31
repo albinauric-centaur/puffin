@@ -1,6 +1,6 @@
 use std::ffi::{CString, c_char, c_int, c_long, c_uint, c_ulong, c_void};
 
-use crate::{Event, Key, MouseButton, RawHandle};
+use crate::{Error, Event, Key, MouseButton, RawHandle};
 
 const KEY_PRESS: c_int = 2;
 const KEY_RELEASE: c_int = 3;
@@ -146,19 +146,18 @@ pub struct X11Window {
 }
 
 impl X11Window {
-    pub fn new(title: &str, width: u32, height: u32) -> Option<Self> {
+    pub fn new(title: &str, width: u32, height: u32) -> Result<Self, Error> {
         // X11 rejects zero-sized windows; CString rejects interior NULs
         if width == 0 || height == 0 {
-            eprintln!("Window is zero-sized.");
-            return None;
+            return Err(Error::InvalidSize);
         }
 
         // TODO: offer better error message here.
-        let title = CString::new(title).ok()?;
+        let title = CString::new(title).map_err(|_| Error::InvalidTitle)?;
         let display = unsafe { XOpenDisplay(std::ptr::null()) };
 
         if display.is_null() {
-            return None;
+            return Err(Error::NoDisplay);
         }
 
         let (window, wm_delete) = unsafe {
@@ -174,7 +173,7 @@ impl X11Window {
             (window, wm_delete)
         };
 
-        Some(Self {
+        Ok(Self {
             display,
             window,
             wm_delete,

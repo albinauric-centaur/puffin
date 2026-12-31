@@ -4,7 +4,7 @@ mod x11;
 use wayland::WaylandWindow;
 use x11::X11Window;
 
-use crate::{Event, RawHandle};
+use crate::{Error, Event, RawHandle};
 
 enum Backend {
     X11(X11Window),
@@ -16,12 +16,12 @@ pub struct Window {
 }
 
 impl Window {
-    pub fn new(title: &str, width: u32, height: u32) -> Option<Self> {
+    pub fn new(title: &str, width: u32, height: u32) -> Result<Self, Error> {
         // Prefer wayland when available to avoid compatibility layer latency.
         let backend = WaylandWindow::new(title, width, height)
             .map(Backend::Wayland)
-            .or_else(|| X11Window::new(title, width, height).map(Backend::X11))?;
-        Some(Self { backend })
+            .or_else(|_| X11Window::new(title, width, height).map(Backend::X11))?;
+        Ok(Self { backend })
     }
 
     pub fn poll_event(&mut self) -> Option<Event> {
