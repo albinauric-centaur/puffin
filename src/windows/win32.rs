@@ -1,6 +1,6 @@
 //! `wnd_proc` queues events into `State`, which `Window` then drains.
 
-use crate::{Error, Event, RawHandle};
+use crate::{Error, Event, Key, MouseButton, RawHandle};
 use std::{collections::VecDeque, ffi::c_void, ptr::null_mut};
 
 type Handle = *mut c_void;
@@ -16,6 +16,22 @@ const SW_SHOW: i32 = 5;
 const PM_REMOVE: u32 = 1;
 const IDC_ARROW: usize = 32512;
 const SRCCOPY: u32 = 0x00CC_0020;
+
+const WM_SETFOCUS: u32 = 0x0007;
+const WM_KILLFOCUS: u32 = 0x0008;
+const WM_KEYDOWN: u32 = 0x0100;
+const WM_KEYUP: u32 = 0x0101;
+const WM_SYSKEYDOWN: u32 = 0x0104; // Alt and keys held with Alt.
+const WM_SYSKEYUP: u32 = 0x0105;
+const WM_MOUSEMOVE: u32 = 0x0200;
+const WM_LBUTTONDOWN: u32 = 0x0201;
+const WM_LBUTTONUP: u32 = 0x0202;
+const WM_RBUTTONDOWN: u32 = 0x0204;
+const WM_RBUTTONUP: u32 = 0x0205;
+const WM_MBUTTONDOWN: u32 = 0x0207;
+const WM_MBUTTONUP: u32 = 0x0208;
+const WM_MOUSEWHEEL: u32 = 0x020A;
+const WM_MOUSEHWHEEL: u32 = 0x020E;
 
 #[repr(C)]
 struct WndClass {
@@ -125,6 +141,9 @@ struct State {
     events: VecDeque<Event>,
     width: u32,
     height: u32,
+    // Leftover wheel movement; One notch is 120 units
+    wheel_x: i32,
+    wheel_y: i32,
 }
 
 unsafe extern "system" fn wnd_proc(hwnd: Handle, msg: u32, wparam: usize, lparam: isize) -> isize {
@@ -143,6 +162,53 @@ unsafe extern "system" fn wnd_proc(hwnd: Handle, msg: u32, wparam: usize, lparam
                     if (width, height) != ((*state).width, (*state).height) {
                         ((*state).width, (*state).height) = (width, height);
                         (*state).events.push_back(Event::Resized { width, height });
+                    }
+                }
+                WM_SETFOCUS => (*state).events.push_back(Event::FocusGained),
+                WM_KILLFOCUS => (*state).events.push_back(Event::FocusLost),
+                WM_KEYDOWN | WM_SYSKEYDOWN => {
+                    (*state).events.push_back(Event::KeyPressed {
+                        key: translate_key(wparam),
+                    });
+                }
+                WM_KEYUP | WM_SYSKEYUP => {
+                    (*state).events.push_back(Event::KeyReleased {
+                        key: translate_key(wparam),
+                    });
+                }
+                WM_MOUSEMOVE => {
+                    let (x, y) = position(lparam);
+                    (*state).events.push_back(Event::MouseMoved { x, y });
+                }
+                WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
+                    let (x, y) = position(lparam);
+                    let button = translate_button(msg);
+                    (*state)
+                        .events
+                        .push_back(Event::MousePressed { button, x, y });
+                }
+                WM_LBUTTONUP | WM_RBUTTONUP | WM_MBUTTONUP => {
+                    let (x, y) = position(lparam);
+                    let button = translate_button(msg);
+                    (*state)
+                        .events
+                        .push_back(Event::MouseReleased { button, x, y });
+                }
+                WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
+                    let delta = (wparam >> 16) as u16 as i16 as i32;
+                    let (mut dx, mut dy) = (0, 0);
+                    if msg == WM_MOUSEWHEEL {
+                        (*state).wheel_y += delta;
+                        dy = (*state).wheel_y / 120;
+                        (*state).wheel_y %= 120;
+                    } else {
+                        (*state).wheel_x += delta;
+                        dx = (*state).wheel_x / 120;
+                        (*state).wheel_x %= 120;
+                    }
+
+                    if (dx, dy) != (0, 0) {
+                        (*state).events.push_back(Event::MouseScrolled { dx, dy });
                     }
                 }
                 _ => {}
@@ -227,6 +293,8 @@ impl Window {
                 events: VecDeque::new(),
                 width,
                 height,
+                wheel_x: 0,
+                wheel_y: 0,
             }));
 
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, state as isize);
@@ -331,5 +399,40 @@ impl Drop for Window {
             DestroyWindow(self.hwnd);
             drop(Box::from_raw(self.state));
         }
+    }
+}
+
+fn position(lparam: isize) -> (i32, i32) {
+    // Signed, since coordinates can be negative.
+    (lparam as i16 as i32, (lparam >> 16) as i16 as i32)
+}
+
+// Maps win32 mouse keycodes to our enumeration.
+fn translate_button(msg: u32) -> MouseButton {
+    match msg {
+        WM_LBUTTONDOWN | WM_LBUTTONUP => MouseButton::Left,
+        WM_RBUTTONDOWN | WM_RBUTTONUP => MouseButton::Right,
+        WM_MBUTTONDOWN | WM_MBUTTONUP => MouseButton::Middle,
+        _ => MouseButton::Other(msg),
+    }
+}
+
+fn translate_key(vk: usize) -> Key {
+    match vk as u32 {
+        0x08 => Key::Backspace,
+        0x09 => Key::Tab,
+        0x0D => Key::Enter,
+        0x10 => Key::Shift,
+        0x11 => Key::Control,
+        0x12 => Key::Alt,
+        0x1B => Key::Escape,
+        0x20 => Key::Space,
+        0x25 => Key::Left,
+        0x26 => Key::Up,
+        0x27 => Key::Right,
+        0x28 => Key::Down,
+        c @ (0x30..=0x39 | 0x41..=0x5A) => Key::Char((c as u8).to_ascii_lowercase() as char),
+        f @ 0x70..=0x7B => Key::F((f - 0x70 + 1) as u8),
+        other => Key::Unknown(other),
     }
 }
