@@ -1,3 +1,7 @@
+<p align="center">
+    <img src="assets/puffin_logo.png" alt="Project logo" width="200">
+</p>
+
 # Puffin
 
 A small windowing library written in Rust with minimal dependencies.
