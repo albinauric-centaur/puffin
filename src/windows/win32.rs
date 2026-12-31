@@ -117,6 +117,7 @@ unsafe extern "system" {
     fn DispatchMessageW(msg: *const Msg) -> isize;
     fn GetDC(hwnd: Handle) -> Handle;
     fn ReleaseDC(hwnd: Handle, dc: Handle) -> i32;
+    fn SetWindowTextW(hwnd: Handle, text: *const u16) -> i32;
 }
 
 #[link(name = "gdi32")]
@@ -400,6 +401,21 @@ impl Window {
             hwnd: self.hwnd,
             hinstance: unsafe { GetModuleHandleW(std::ptr::null()) },
         })
+    }
+
+    /// Changes the window title.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidTitle` if the title contains a NUL character.
+    pub fn set_title(&mut self, title: &str) -> Result<(), Error> {
+        if title.contains('\0') {
+            return Err(Error::InvalidTitle);
+        }
+
+        let title: Vec<u16> = title.encode_utf16().chain([0]).collect();
+        unsafe { SetWindowTextW(self.hwnd, title.as_ptr()) };
+
+        Ok(())
     }
 }
 

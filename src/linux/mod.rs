@@ -71,4 +71,15 @@ impl Window {
             Backend::Wayland(w) => w.size(),
         }
     }
+
+    /// Changes the window title.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidTitle` if the title contains a NUL byte.
+    pub fn set_title(&mut self, title: &str) -> Result<(), Error> {
+        match &mut self.backend {
+            Backend::X11(w) => w.set_title(title),
+            Backend::Wayland(w) => w.set_title(title),
+        }
+    }
 }

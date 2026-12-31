@@ -7,7 +7,7 @@
 //! - Each window owns its own display connection, so every event read from it is treated as beloning to that window.
 //! - Xlib's default error handler is in place, which exits the process.
 
-use std::ffi::{CString, c_char, c_int, c_long, c_uint, c_ulong, c_void};
+use std::ffi::{CStr, CString, c_char, c_int, c_long, c_uint, c_ulong, c_void};
 
 use crate::{Error, Event, Key, MouseButton, RawHandle};
 
@@ -208,20 +208,8 @@ impl X11Window {
         let (window, wm_delete) = unsafe {
             let root = XDefaultRootWindow(display);
             let window = XCreateSimpleWindow(display, root, 0, 0, width, height, 0, 0, 0);
-            XStoreName(display, window, title.as_ptr());
 
-            let net_wm_name = XInternAtom(display, c"_NET_WM_NAME".as_ptr(), 0);
-            let utf8_string = XInternAtom(display, c"UTF8_STRING".as_ptr(), 0);
-            XChangeProperty(
-                display,
-                window,
-                net_wm_name,
-                utf8_string,
-                8, // 8-bit units.
-                0, // Replace any existing value.
-                title.as_bytes().as_ptr(),
-                title.as_bytes().len() as c_int,
-            );
+            apply_title(display, window, &title);
 
             let mut wm_delete = XInternAtom(display, c"WM_DELETE_WINDOW".as_ptr(), 0);
             XSetWMProtocols(display, window, &mut wm_delete, 1);
@@ -369,6 +357,16 @@ impl X11Window {
     pub fn size(&self) -> (u32, u32) {
         (self.width, self.height)
     }
+
+    pub fn set_title(&mut self, title: &str) -> Result<(), Error> {
+        let title = CString::new(title).map_err(|_| Error::InvalidTitle)?;
+        unsafe {
+            apply_title(self.display, self.window, &title);
+            XFlush(self.display);
+        }
+
+        Ok(())
+    }
 }
 
 impl Drop for X11Window {
@@ -415,6 +413,29 @@ fn translate_button(button: c_uint) -> MouseButton {
         2 => MouseButton::Middle,
         3 => MouseButton::Right,
         other => MouseButton::Other(other),
+    }
+}
+
+/// Sets both the legacy and UTF-8 window titles.
+///
+/// # Safety
+/// `display` and `window` must be valid.
+unsafe fn apply_title(display: *mut c_void, window: c_ulong, title: &CStr) {
+    let bytes = title.to_bytes();
+    unsafe {
+        XStoreName(display, window, title.as_ptr());
+        let name = XInternAtom(display, c"_NET_WM_NAME".as_ptr(), 0);
+        let utf8 = XInternAtom(display, c"UTF8_STRING".as_ptr(), 0);
+        XChangeProperty(
+            display,
+            window,
+            name,
+            utf8,
+            8,
+            0,
+            bytes.as_ptr(),
+            bytes.len() as c_int,
+        );
     }
 }
 

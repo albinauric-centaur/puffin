@@ -21,4 +21,8 @@ impl WaylandWindow {
     pub fn size(&self) -> (u32, u32) {
         unimplemented!()
     }
+
+    pub fn set_title(&mut self, _title: &str) -> Result<(), Error> {
+        unimplemented!()
+    }
 }
