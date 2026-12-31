@@ -36,6 +36,11 @@ unsafe extern "C" {
     fn XMapWindow(display: *mut c_void, window: c_ulong) -> c_int;
     fn XDestroyWindow(display: *mut c_void, window: c_ulong) -> c_int;
     fn XFlush(display: *mut c_void) -> c_int;
+    fn XkbSetDetectableAutoRepeat(
+        display: *mut c_void,
+        detectable: c_int,
+        supported: *mut c_int,
+    ) -> c_int;
     fn XInternAtom(display: *mut c_void, name: *const c_char, only_if_exists: c_int) -> c_ulong;
     fn XSetWMProtocols(
         display: *mut c_void,
@@ -170,6 +175,9 @@ impl X11Window {
             let mut wm_delete = XInternAtom(display, c"WM_DELETE_WINDOW".as_ptr(), 0);
             XSetWMProtocols(display, window, &mut wm_delete, 1);
             XSelectInput(display, window, EVENT_MASK);
+
+            // Repeats arrive as extra presses, with no fake releases
+            XkbSetDetectableAutoRepeat(display, 1, std::ptr::null_mut());
             XMapWindow(display, window);
             XFlush(display);
 

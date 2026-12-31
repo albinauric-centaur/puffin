@@ -39,19 +39,67 @@ pub enum MouseButton {
     Other(u32),
 }
 
-/// Something that happened to a window.
+/// Input and window changes, returned by `Window::wait_event` and `Window::poll_event`.
+///
+/// Positions and sizes are in pixels. Positions are relative to the top-left of the drawable area, with `y` increasing downward.
 #[derive(Debug)]
 pub enum Event {
+    /// The user requested to close the window, for example with the close button. `Window` stays open until it is dropped.
     CloseRequested,
+    /// `Window` gained keyboard focus.
     FocusGained,
-    FocusLost, // All keys and buttons are released when this event is fired.
-    KeyPressed { key: Key },
-    KeyReleased { key: Key },
-    MousePressed { button: MouseButton, x: i32, y: i32 },
-    MouseReleased { button: MouseButton, x: i32, y: i32 },
-    MouseMoved { x: i32, y: i32 },
-    MouseScrolled { dx: i32, dy: i32 }, // Positive dy is up, positive dx is right
-    Resized { width: u32, height: u32 },
+    /// `Window` lost keyboard focus. Treat all keys and buttons as released, since their release events may never arrive.
+    FocusLost,
+    /// A key was pressed. Repeats while the key is held, so track `KeyReleased` to tell a new press from a repeat.
+    KeyPressed {
+        /// The key that was pressed.
+        key: Key,
+    },
+    /// A key was released.
+    KeyReleased {
+        /// the key that was released.
+        key: Key,
+    },
+    /// A mouse button was pressed.
+    MousePressed {
+        /// The button that was pressed.
+        button: MouseButton,
+        /// Horizontal position of the cursor.
+        x: i32,
+        /// Vertical position of the cursor.
+        y: i32,
+    },
+    /// A mouse button was released. After a drag, the position could be outside of the window, including negative.
+    MouseReleased {
+        /// The button that was released.
+        button: MouseButton,
+        /// Horizontal position of the cursor.
+        x: i32,
+        /// Vertical position of the cursor.
+        y: i32,
+    },
+    /// The cursor moved.
+    MouseMoved {
+        /// New horizontal position.
+        x: i32,
+        /// New vertical position.
+        y: i32,
+    },
+    /// The scroll wheel or touchpad scrolled, measured in steps.
+    MouseScrolled {
+        /// Horizontal steps. Positive is right.
+        dx: i32,
+        /// Vertical steps. Positive is up.
+        dy: i32,
+    },
+    /// The drawable area changed size.
+    Resized {
+        /// New width.
+        width: u32,
+        /// New height.
+        height: u32,
+    },
+    /// An event the library does not translate yet. Safe to ignore.
     Other,
 }
 
