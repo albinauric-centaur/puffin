@@ -17,14 +17,23 @@ pub enum Key {
     Unknown(u32),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MouseButton {
+    Left,
+    Middle,
+    Right,
+    Other(u32),
+}
+
 #[derive(Debug)]
 pub enum Event {
     CloseRequested,
     KeyPressed { key: Key },
     KeyReleased { key: Key },
-    MousePressed { button: u32, x: i32, y: i32 },
-    MouseReleased { button: u32, x: i32, y: i32 },
+    MousePressed { button: MouseButton, x: i32, y: i32 },
+    MouseReleased { button: MouseButton, x: i32, y: i32 },
     MouseMoved { x: i32, y: i32 },
+    MouseScrolled { dx: i32, dy: i32 }, // Positive dy is up, positive dx is right
     Resized { width: u32, height: u32 },
     Other,
 }

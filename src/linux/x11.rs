@@ -1,6 +1,6 @@
 use std::ffi::{CString, c_char, c_int, c_long, c_uint, c_ulong, c_void};
 
-use crate::{Event, Key, RawHandle};
+use crate::{Event, Key, MouseButton, RawHandle};
 
 const KEY_PRESS: c_int = 2;
 const KEY_RELEASE: c_int = 3;
@@ -200,15 +200,25 @@ impl X11Window {
                 KEY_RELEASE => Event::KeyReleased {
                     key: translate_key(&mut event.input),
                 },
-                BUTTON_PRESS => Event::MousePressed {
-                    button: event.input.detail,
-                    x: event.input.x,
-                    y: event.input.y,
+                BUTTON_PRESS => match event.input.detail {
+                    4 => Event::MouseScrolled { dx: 0, dy: 1 },
+                    5 => Event::MouseScrolled { dx: 0, dy: -1 },
+                    6 => Event::MouseScrolled { dx: -1, dy: 0 },
+                    7 => Event::MouseScrolled { dx: 1, dy: 0 },
+                    button => Event::MousePressed {
+                        button: translate_button(button),
+                        x: event.input.x,
+                        y: event.input.y,
+                    },
                 },
-                BUTTON_RELEASE => Event::MouseReleased {
-                    button: event.input.detail,
-                    x: event.input.x,
-                    y: event.input.y,
+                BUTTON_RELEASE => match event.input.detail {
+                    // Each scroll step also sends a release, which we ignore.
+                    4..=7 => Event::Other,
+                    button => Event::MouseReleased {
+                        button: translate_button(button),
+                        x: event.input.x,
+                        y: event.input.y,
+                    },
                 },
                 MOTION_NOTIFY => Event::MouseMoved {
                     x: event.input.x,
@@ -299,5 +309,14 @@ fn translate_key(event: &mut XInputEvent) -> Key {
         0xff53 => Key::Right,
         0xff54 => Key::Down,
         _ => Key::Unknown(sym),
+    }
+}
+
+fn translate_button(button: c_uint) -> MouseButton {
+    match button {
+        1 => MouseButton::Left,
+        2 => MouseButton::Middle,
+        3 => MouseButton::Right,
+        other => MouseButton::Other(other),
     }
 }
