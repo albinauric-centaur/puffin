@@ -1,7 +1,17 @@
+//! X11 backend
+//!
+//! # Assumptions
+//! - Foreign function declarations must match X11 headers. Rust can't check this.
+//! - The default visual is 24-bit TrueColor.
+//! - `XInitThreads` is never called, so this implementation is not currently thread-safe.
+//! - Each window owns its own display connection, so every event read from it is treated as beloning to that window.
+//! - Xlib's default error handler is in place, which exits the process.
+
 use std::ffi::{CString, c_char, c_int, c_long, c_uint, c_ulong, c_void};
 
 use crate::{Error, Event, Key, MouseButton, RawHandle};
 
+// Event type codes from `X11/X.h`.
 const KEY_PRESS: c_int = 2;
 const KEY_RELEASE: c_int = 3;
 const BUTTON_PRESS: c_int = 4;
@@ -12,9 +22,14 @@ const CLIENT_MESSAGE: c_int = 33;
 const FOCUS_IN: c_int = 9;
 const FOCUS_OUT: c_int = 10;
 
+/// Events to subscribe to. In bit order: key press(0), key release (1),
+/// button press (2), button release (3), cursor motion (6),
+/// structure changes (17) and focus changes (21).
+/// The close button is requested separately through `XSetWMProtocols`.
 const EVENT_MASK: c_long =
     (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 6) | (1 << 17) | (1 << 21);
 
+/// `XImage` format with whole pixels stored together.
 const Z_PIXMAP: c_int = 2;
 
 #[link(name = "X11")]
@@ -84,6 +99,7 @@ unsafe extern "C" {
     fn XStoreName(display: *mut c_void, window: c_ulong, name: *const c_char) -> c_int;
 }
 
+/// Sent by the window manager, here to report a close request.
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct XClientMessageEvent {
@@ -97,7 +113,9 @@ struct XClientMessageEvent {
     data: [c_long; 5],
 }
 
-// Shared layout for key and button events (motion matches up to x, y)
+/// Stands in for `XKeyEvent` and `XButtonEvent`, which share a layout.
+/// Also used to read `x` and `y` from `XMotionEvent`, whose layout
+/// matches through `state`.
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct XInputEvent {
@@ -118,6 +136,7 @@ struct XInputEvent {
     same_screen: c_int,
 }
 
+/// Reports a change to the window's position, size of stacking.
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct XConfigureEvent {
@@ -136,6 +155,9 @@ struct XConfigureEvent {
     override_redirect: c_int,
 }
 
+/// Partial version of Xlib's `XEvent`. `kind` is the first field of every event
+/// and states which other member is valid. `pad` keeps the unions as large as
+/// its C counterpart, since Xlib may write any event into it.
 #[repr(C)]
 union XEvent {
     kind: c_int,
@@ -145,22 +167,27 @@ union XEvent {
     pad: [c_long; 24], // Xlib writes up to this size.
 }
 
+/// One X window and the display connection that owns it.
+/// `display` is non-null from construction until drop.
 pub struct X11Window {
     display: *mut c_void,
     window: c_ulong,
+    /// Atom identifying a close request in a client message.
     wm_delete: c_ulong,
+    /// Last known width, used to filter out moves in `ConfigureNotify`.
     width: u32,
+    /// Last known height, used to filter out moves in `ConfigureNotify`.
     height: u32,
 }
 
 impl X11Window {
+    /// Connects to the display named by `DISPLAY`, then creates and shows a window.
     pub fn new(title: &str, width: u32, height: u32) -> Result<Self, Error> {
         // X11 rejects zero-sized windows; CString rejects interior NULs
         if width == 0 || height == 0 {
             return Err(Error::InvalidSize);
         }
 
-        // TODO: offer better error message here.
         let title = CString::new(title).map_err(|_| Error::InvalidTitle)?;
         let display = unsafe { XOpenDisplay(std::ptr::null()) };
 
@@ -193,8 +220,9 @@ impl X11Window {
         })
     }
 
+    /// Handles one queued event without blocking. May return `Some(Event::Other)` for events that
+    /// aren't translated.
     pub fn poll_event(&mut self) -> Option<Event> {
-        // XPending returns the number of queued events without blocking
         if unsafe { XPending(self.display) } > 0 {
             Some(self.wait_event())
         } else {
@@ -202,11 +230,13 @@ impl X11Window {
         }
     }
 
+    /// Blocks for one X event and translates it.
     fn wait_event(&mut self) -> Event {
         unsafe {
             let mut event = XEvent { pad: [0; 24] };
             XNextEvent(self.display, &mut event);
 
+            // SAFETY: each union member read below matches `event.kind`.
             match event.kind {
                 KEY_PRESS => Event::KeyPressed {
                     key: translate_key(&mut event.input),
@@ -260,6 +290,8 @@ impl X11Window {
 
     /// Pixels are 0x00RRGGBB, row by row from the top left.
     pub fn present(&mut self, pixels: &[u32], width: u32, height: u32) {
+        // SAFETY: this check ensures that Xlib stays within `pixels`, and
+        // `XPutImage` only reads from it.
         assert_eq!(pixels.len(), width as usize * height as usize);
         unsafe {
             let screen = XDefaultScreen(self.display);
@@ -308,7 +340,8 @@ impl X11Window {
         }
     }
 
-    /// Returns a tuple containing the width and height of the `Window`
+    /// Returns the last known size as `(width, height)`. It updates when the
+    /// resize event is read.
     pub fn size(&self) -> (u32, u32) {
         (self.width, self.height)
     }
@@ -323,6 +356,7 @@ impl Drop for X11Window {
     }
 }
 
+/// Maps a key event to a `Key`, ignoring Shift and other modifiers.
 fn translate_key(event: &mut XInputEvent) -> Key {
     // Index 0 gives the unshifted symbol for the current layout.
     let sym = unsafe { XLookupKeysym(event, 0) } as u32;
@@ -346,6 +380,7 @@ fn translate_key(event: &mut XInputEvent) -> Key {
     }
 }
 
+/// Maps X11 button numbers. Scroll buttons (4-7) are handled by the caller.
 fn translate_button(button: c_uint) -> MouseButton {
     match button {
         1 => MouseButton::Left,
