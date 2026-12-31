@@ -24,10 +24,10 @@ impl Window {
         Some(Self { backend })
     }
 
-    pub fn wait_event(&mut self) -> Event {
+    pub fn poll_event(&mut self) -> Option<Event> {
         match &mut self.backend {
-            Backend::X11(w) => w.wait_event(),
-            Backend::Wayland(w) => w.wait_event(),
+            Backend::X11(w) => w.poll_event(),
+            Backend::Wayland(w) => w.poll_event(),
         }
     }
 }

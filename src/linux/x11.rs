@@ -102,6 +102,7 @@ unsafe extern "C" {
     fn XNextEvent(display: *mut c_void, event: *mut XEvent) -> c_int;
     fn XSelectInput(display: *mut c_void, window: c_ulong, mask: c_long) -> c_int;
     fn XLookupKeysym(event: *mut XInputEvent, index: c_int) -> c_ulong;
+    fn XPending(display: *mut c_void) -> c_int;
 }
 
 pub struct X11Window {
@@ -137,7 +138,16 @@ impl X11Window {
         })
     }
 
-    pub fn wait_event(&mut self) -> Event {
+    pub fn poll_event(&mut self) -> Option<Event> {
+        // XPending returns the number of queued events without blocking
+        if unsafe { XPending(self.display) } > 0 {
+            Some(self.wait_event())
+        } else {
+            None
+        }
+    }
+
+    fn wait_event(&mut self) -> Event {
         unsafe {
             let mut event = XEvent { pad: [0; 24] };
             XNextEvent(self.display, &mut event);

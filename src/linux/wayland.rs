@@ -6,7 +6,11 @@ impl WaylandWindow {
         None
     }
 
-    pub fn wait_event(&mut self) -> Event {
+    pub fn poll_event(&mut self) -> Option<Event> {
+        unimplemented!()
+    }
+
+    fn wait_event(&mut self) -> Event {
         unimplemented!()
     }
 }
