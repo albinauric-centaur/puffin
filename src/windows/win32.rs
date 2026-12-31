@@ -447,3 +447,21 @@ fn translate_key(vk: usize) -> Key {
         other => Key::Unknown(other),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_virtual_keys() {
+        assert_eq!(translate_key(0x41), Key::Char('a'));
+        assert_eq!(translate_key(0x70), Key::F(1));
+        assert_eq!(translate_key(0x7B), Key::F(12));
+    }
+
+    #[test]
+    fn unpacks_negative_positions() {
+        // x = -1, y = 2
+        assert_eq!(position(0x0002_FFFF), (-1, 2));
+    }
+}

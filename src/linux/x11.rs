@@ -384,6 +384,10 @@ impl Drop for X11Window {
 fn translate_key(event: &mut XInputEvent) -> Key {
     // Index 0 gives the unshifted symbol for the current layout.
     let sym = unsafe { XLookupKeysym(event, 0) } as u32;
+    keysym_to_key(sym)
+}
+
+fn keysym_to_key(sym: u32) -> Key {
     match sym {
         0x20 => Key::Space,
         0x30..=0x39 | 0x61..=0x7a => Key::Char(sym as u8 as char),
@@ -411,5 +415,22 @@ fn translate_button(button: c_uint) -> MouseButton {
         2 => MouseButton::Middle,
         3 => MouseButton::Right,
         other => MouseButton::Other(other),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_characters_and_function_keys() {
+        assert_eq!(keysym_to_key(0x61), Key::Char('a'));
+        assert_eq!(keysym_to_key(0xffbe), Key::F(1));
+        assert_eq!(keysym_to_key(0xffc9), Key::F(12));
+    }
+
+    #[test]
+    fn keeps_unknown_codes() {
+        assert_eq!(keysym_to_key(0xffff), Key::Unknown(0xffff));
     }
 }
