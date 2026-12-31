@@ -28,3 +28,13 @@ pub enum Event {
     Resized { width: u32, height: u32 },
     Other,
 }
+
+/// Native handles, valid only while the `Window` they came from is alive.
+#[derive(Debug, Clone, Copy)]
+pub enum RawHandle {
+    Xlib {
+        display: *mut std::ffi::c_void,
+        window: std::ffi::c_ulong,
+        screen: std::ffi::c_int,
+    },
+}

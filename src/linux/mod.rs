@@ -4,7 +4,7 @@ mod x11;
 use wayland::WaylandWindow;
 use x11::X11Window;
 
-use crate::Event;
+use crate::{Event, RawHandle};
 
 enum Backend {
     X11(X11Window),
@@ -35,6 +35,14 @@ impl Window {
         match &mut self.backend {
             Backend::X11(w) => w.present(pixels, width, height),
             Backend::Wayland(w) => w.present(pixels, width, height),
+        }
+    }
+
+    /// Returns `None` if the backend does not expose handles yet.
+    pub fn raw_handle(&self) -> Option<RawHandle> {
+        match &self.backend {
+            Backend::X11(w) => Some(w.raw_handle()),
+            Backend::Wayland(_) => None,
         }
     }
 }

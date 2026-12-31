@@ -1,6 +1,6 @@
 use std::ffi::{c_char, c_int, c_long, c_uint, c_ulong, c_void};
 
-use crate::{Event, Key};
+use crate::{Event, Key, RawHandle};
 
 const KEY_PRESS: c_int = 2;
 const KEY_RELEASE: c_int = 3;
@@ -254,6 +254,15 @@ impl X11Window {
             // (XDestroyImage would try to free them too.)
             XFree(image);
             XFlush(self.display);
+        }
+    }
+
+    /// Returns the `RawHandle` containing display, window, and screen.
+    pub fn raw_handle(&self) -> RawHandle {
+        RawHandle::Xlib {
+            display: self.display,
+            window: self.window,
+            screen: unsafe { XDefaultScreen(self.display) },
         }
     }
 }
