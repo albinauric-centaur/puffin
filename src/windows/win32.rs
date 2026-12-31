@@ -394,9 +394,12 @@ impl Window {
         }
     }
 
-    /// Always returns `None`: handles are not exposed on Windows yet.
+    /// Returns the window's Win32 handles.
     pub fn raw_handle(&self) -> Option<RawHandle> {
-        None
+        Some(RawHandle::Win32 {
+            hwnd: self.hwnd,
+            hinstance: unsafe { GetModuleHandleW(std::ptr::null()) },
+        })
     }
 }
 

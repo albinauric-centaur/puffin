@@ -56,12 +56,19 @@ pub enum Event {
 }
 
 /// Native handles, valid only while the `Window` they came from is alive.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy)]
 pub enum RawHandle {
+    /// Handles for X11.
     Xlib {
         display: *mut std::ffi::c_void,
         window: std::ffi::c_ulong,
         screen: std::ffi::c_int,
+    },
+    /// Handles for Win32.
+    Win32 {
+        hwnd: *mut std::ffi::c_void,
+        hinstance: *mut std::ffi::c_void,
     },
 }
 
