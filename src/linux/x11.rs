@@ -9,8 +9,11 @@ const BUTTON_RELEASE: c_int = 5;
 const MOTION_NOTIFY: c_int = 6;
 const CONFIGURE_NOTIFY: c_int = 22;
 const CLIENT_MESSAGE: c_int = 33;
+const FOCUS_IN: c_int = 9;
+const FOCUS_OUT: c_int = 10;
 
-const EVENT_MASK: c_long = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 6) | (1 << 17);
+const EVENT_MASK: c_long =
+    (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 6) | (1 << 17) | (1 << 21);
 
 const Z_PIXMAP: c_int = 2;
 
@@ -240,6 +243,8 @@ impl X11Window {
                 CLIENT_MESSAGE if event.client_message.data[0] as c_ulong == self.wm_delete => {
                     Event::CloseRequested
                 }
+                FOCUS_IN => Event::FocusGained,
+                FOCUS_OUT => Event::FocusLost,
                 _ => Event::Other,
             }
         }
@@ -316,6 +321,13 @@ fn translate_key(event: &mut XInputEvent) -> Key {
     match sym {
         0x20 => Key::Space,
         0x30..=0x39 | 0x61..=0x7a => Key::Char(sym as u8 as char),
+        0xff08 => Key::Backspace,
+        0xff09 => Key::Tab,
+        0xffbe..=0xffc9 => Key::F((sym - 0xffbe + 1) as u8),
+        // Left and right variants
+        0xffe1 | 0xffe2 => Key::Shift,
+        0xffe3 | 0xffe4 => Key::Control,
+        0xffe9 | 0xffea => Key::Alt,
         0xff0d => Key::Enter,
         0xff1b => Key::Escape,
         0xff51 => Key::Left,

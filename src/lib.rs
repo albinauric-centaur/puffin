@@ -7,6 +7,12 @@ pub use linux::Window;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
     Char(char),
+    F(u8), // Function keys, F(1) to F(12).
+    Tab,
+    Backspace,
+    Shift,
+    Control,
+    Alt,
     Escape,
     Enter,
     Space,
@@ -28,6 +34,8 @@ pub enum MouseButton {
 #[derive(Debug)]
 pub enum Event {
     CloseRequested,
+    FocusGained,
+    FocusLost, // All keys and buttons are released when this event is fired.
     KeyPressed { key: Key },
     KeyReleased { key: Key },
     MousePressed { button: MouseButton, x: i32, y: i32 },
