@@ -17,6 +17,10 @@ pub struct Window {
 
 impl Window {
     /// Creates and shows a window with a drawable area of `width` x `height`.
+    /// The title may contain any Unicode text except NUL.
+    ///
+    /// # Errors
+    /// Fails on a zero size, a NUL in the title, or if there is no display to connect to.
     pub fn new(title: &str, width: u32, height: u32) -> Result<Self, Error> {
         // Prefer wayland when available to avoid compatibility layer latency.
         let backend = wayland::WaylandWindow::new(title, width, height)

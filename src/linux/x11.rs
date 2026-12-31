@@ -97,6 +97,16 @@ unsafe extern "C" {
     ) -> c_int;
     fn XFree(data: *mut c_void) -> c_int;
     fn XStoreName(display: *mut c_void, window: c_ulong, name: *const c_char) -> c_int;
+    fn XChangeProperty(
+        display: *mut c_void,
+        window: c_ulong,
+        property: c_ulong,
+        kind: c_ulong,
+        format: c_int,
+        mode: c_int,
+        data: *const u8,
+        count: c_int,
+    ) -> c_int;
 }
 
 /// Sent by the window manager, here to report a close request.
@@ -199,6 +209,20 @@ impl X11Window {
             let root = XDefaultRootWindow(display);
             let window = XCreateSimpleWindow(display, root, 0, 0, width, height, 0, 0, 0);
             XStoreName(display, window, title.as_ptr());
+
+            let net_wm_name = XInternAtom(display, c"_NET_WM_NAME".as_ptr(), 0);
+            let utf8_string = XInternAtom(display, c"UTF8_STRING".as_ptr(), 0);
+            XChangeProperty(
+                display,
+                window,
+                net_wm_name,
+                utf8_string,
+                8, // 8-bit units.
+                0, // Replace any existing value.
+                title.as_bytes().as_ptr(),
+                title.as_bytes().len() as c_int,
+            );
+
             let mut wm_delete = XInternAtom(display, c"WM_DELETE_WINDOW".as_ptr(), 0);
             XSetWMProtocols(display, window, &mut wm_delete, 1);
             XSelectInput(display, window, EVENT_MASK);
