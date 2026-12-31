@@ -37,6 +37,14 @@ impl Window {
         }
     }
 
+    /// Blocks until the next event.
+    pub fn wait_event(&mut self) -> Event {
+        match &mut self.backend {
+            Backend::X11(w) => w.wait_event(),
+            Backend::Wayland(w) => w.wait_event(),
+        }
+    }
+
     /// Copies `0x00RRGGBB` pixels, top row first, to the top-left corner.
     ///
     /// # Panics

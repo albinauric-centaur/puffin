@@ -255,7 +255,7 @@ impl X11Window {
     }
 
     /// Blocks for one X event and translates it.
-    fn wait_event(&mut self) -> Event {
+    pub fn wait_event(&mut self) -> Event {
         unsafe {
             let mut event = XEvent { pad: [0; 24] };
             XNextEvent(self.display, &mut event);

@@ -10,7 +10,7 @@ impl WaylandWindow {
         unimplemented!()
     }
 
-    fn wait_event(&mut self) -> Event {
+    pub fn wait_event(&mut self) -> Event {
         unimplemented!()
     }
 
