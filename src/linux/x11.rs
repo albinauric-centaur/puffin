@@ -1,6 +1,6 @@
 use std::ffi::{c_char, c_int, c_long, c_uint, c_ulong, c_void};
 
-use crate::Event;
+use crate::{Event, Key};
 
 const KEY_PRESS: c_int = 2;
 const KEY_RELEASE: c_int = 3;
@@ -101,6 +101,7 @@ unsafe extern "C" {
     ) -> c_int;
     fn XNextEvent(display: *mut c_void, event: *mut XEvent) -> c_int;
     fn XSelectInput(display: *mut c_void, window: c_ulong, mask: c_long) -> c_int;
+    fn XLookupKeysym(event: *mut XInputEvent, index: c_int) -> c_ulong;
 }
 
 pub struct X11Window {
@@ -143,10 +144,10 @@ impl X11Window {
 
             match event.kind {
                 KEY_PRESS => Event::KeyPressed {
-                    keycode: event.input.detail,
+                    key: translate_key(&mut event.input),
                 },
                 KEY_RELEASE => Event::KeyReleased {
-                    keycode: event.input.detail,
+                    key: translate_key(&mut event.input),
                 },
                 BUTTON_PRESS => Event::MousePressed {
                     button: event.input.detail,
@@ -181,5 +182,21 @@ impl Drop for X11Window {
             XDestroyWindow(self.display, self.window);
             XCloseDisplay(self.display);
         }
+    }
+}
+
+fn translate_key(event: &mut XInputEvent) -> Key {
+    // Index 0 gives the unshifted symbol for the current layout.
+    let sym = unsafe { XLookupKeysym(event, 0) } as u32;
+    match sym {
+        0x20 => Key::Space,
+        0x30..=0x39 | 0x61..=0x7a => Key::Char(sym as u8 as char),
+        0xff0d => Key::Enter,
+        0xff1b => Key::Escape,
+        0xff51 => Key::Left,
+        0xff52 => Key::Up,
+        0xff53 => Key::Right,
+        0xff54 => Key::Down,
+        _ => Key::Unknown(sym),
     }
 }

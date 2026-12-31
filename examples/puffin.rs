@@ -3,6 +3,9 @@ fn main() {
     loop {
         match window.wait_event() {
             puffin::Event::CloseRequested => break,
+            puffin::Event::KeyPressed {
+                key: puffin::Key::Escape,
+            } => break,
             event => println!("{event:?}"),
         }
     }
