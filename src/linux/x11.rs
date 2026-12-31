@@ -12,6 +12,69 @@ const CLIENT_MESSAGE: c_int = 33;
 
 const EVENT_MASK: c_long = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 6) | (1 << 17);
 
+const Z_PIXMAP: c_int = 2;
+
+#[link(name = "X11")]
+unsafe extern "C" {
+    fn XOpenDisplay(name: *const c_char) -> *mut c_void;
+    fn XCloseDisplay(display: *mut c_void) -> c_int;
+    fn XDefaultRootWindow(display: *mut c_void) -> c_ulong;
+    fn XCreateSimpleWindow(
+        display: *mut c_void,
+        parent: c_ulong,
+        x: c_int,
+        y: c_int,
+        width: c_uint,
+        height: c_uint,
+        border_width: c_uint,
+        border: c_ulong,
+        background: c_ulong,
+    ) -> c_ulong;
+    fn XMapWindow(display: *mut c_void, window: c_ulong) -> c_int;
+    fn XDestroyWindow(display: *mut c_void, window: c_ulong) -> c_int;
+    fn XFlush(display: *mut c_void) -> c_int;
+    fn XInternAtom(display: *mut c_void, name: *const c_char, only_if_exists: c_int) -> c_ulong;
+    fn XSetWMProtocols(
+        display: *mut c_void,
+        window: c_ulong,
+        protocols: *mut c_ulong,
+        count: c_int,
+    ) -> c_int;
+    fn XNextEvent(display: *mut c_void, event: *mut XEvent) -> c_int;
+    fn XSelectInput(display: *mut c_void, window: c_ulong, mask: c_long) -> c_int;
+    fn XLookupKeysym(event: *mut XInputEvent, index: c_int) -> c_ulong;
+    fn XPending(display: *mut c_void) -> c_int;
+    fn XDefaultScreen(display: *mut c_void) -> c_int;
+    fn XDefaultVisual(display: *mut c_void, screen: c_int) -> *mut c_void;
+    fn XDefaultDepth(display: *mut c_void, screen: c_int) -> c_int;
+    fn XDefaultGC(display: *mut c_void, screen: c_int) -> *mut c_void;
+    fn XCreateImage(
+        display: *mut c_void,
+        visual: *mut c_void,
+        depth: c_uint,
+        format: c_int,
+        offset: c_int,
+        data: *mut c_char,
+        width: c_uint,
+        height: c_uint,
+        bitmap_pad: c_int,
+        bytes_per_line: c_int,
+    ) -> *mut c_void;
+    fn XPutImage(
+        display: *mut c_void,
+        drawable: c_ulong,
+        gc: *mut c_void,
+        image: *mut c_void,
+        src_x: c_int,
+        src_y: c_int,
+        dst_x: c_int,
+        dst_y: c_int,
+        width: c_uint,
+        height: c_uint,
+    ) -> c_int;
+    fn XFree(data: *mut c_void) -> c_int;
+}
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct XClientMessageEvent {
@@ -71,38 +134,6 @@ union XEvent {
     configure: XConfigureEvent,
     client_message: XClientMessageEvent,
     pad: [c_long; 24], // Xlib writes up to this size.
-}
-
-#[link(name = "X11")]
-unsafe extern "C" {
-    fn XOpenDisplay(name: *const c_char) -> *mut c_void;
-    fn XCloseDisplay(display: *mut c_void) -> c_int;
-    fn XDefaultRootWindow(display: *mut c_void) -> c_ulong;
-    fn XCreateSimpleWindow(
-        display: *mut c_void,
-        parent: c_ulong,
-        x: c_int,
-        y: c_int,
-        width: c_uint,
-        height: c_uint,
-        border_width: c_uint,
-        border: c_ulong,
-        background: c_ulong,
-    ) -> c_ulong;
-    fn XMapWindow(display: *mut c_void, window: c_ulong) -> c_int;
-    fn XDestroyWindow(display: *mut c_void, window: c_ulong) -> c_int;
-    fn XFlush(display: *mut c_void) -> c_int;
-    fn XInternAtom(display: *mut c_void, name: *const c_char, only_if_exists: c_int) -> c_ulong;
-    fn XSetWMProtocols(
-        display: *mut c_void,
-        window: c_ulong,
-        protocols: *mut c_ulong,
-        count: c_int,
-    ) -> c_int;
-    fn XNextEvent(display: *mut c_void, event: *mut XEvent) -> c_int;
-    fn XSelectInput(display: *mut c_void, window: c_ulong, mask: c_long) -> c_int;
-    fn XLookupKeysym(event: *mut XInputEvent, index: c_int) -> c_ulong;
-    fn XPending(display: *mut c_void) -> c_int;
 }
 
 pub struct X11Window {
@@ -182,6 +213,47 @@ impl X11Window {
                 }
                 _ => Event::Other,
             }
+        }
+    }
+
+    /// Pixels are 0x00RRGGBB, row by row from the top left.
+    pub fn present(&mut self, pixels: &[u32], width: u32, height: u32) {
+        assert_eq!(pixels.len(), width as usize * height as usize);
+        unsafe {
+            let screen = XDefaultScreen(self.display);
+            let image = XCreateImage(
+                self.display,
+                XDefaultVisual(self.display, screen),
+                XDefaultDepth(self.display, screen) as c_uint,
+                Z_PIXMAP,
+                0,
+                pixels.as_ptr() as *mut c_char, // XPutImage only reads it
+                width,
+                height,
+                32,
+                0,
+            );
+
+            assert!(!image.is_null(), "XCreateImage failed.");
+
+            let gc = XDefaultGC(self.display, screen);
+            XPutImage(
+                self.display,
+                self.window,
+                gc,
+                image,
+                0,
+                0,
+                0,
+                0,
+                width,
+                height,
+            );
+
+            // Frees only the XImage struct; The pixels still belong to Rust.
+            // (XDestroyImage would try to free them too.)
+            XFree(image);
+            XFlush(self.display);
         }
     }
 }

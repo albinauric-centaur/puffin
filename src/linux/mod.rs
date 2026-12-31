@@ -30,4 +30,11 @@ impl Window {
             Backend::Wayland(w) => w.poll_event(),
         }
     }
+
+    pub fn present(&mut self, pixels: &[u32], width: u32, height: u32) {
+        match &mut self.backend {
+            Backend::X11(w) => w.present(pixels, width, height),
+            Backend::Wayland(w) => w.present(pixels, width, height),
+        }
+    }
 }
