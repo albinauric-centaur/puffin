@@ -4,6 +4,7 @@ mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::Window;
 
+/// Enumeration for keys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
     Char(char),
@@ -23,6 +24,7 @@ pub enum Key {
     Unknown(u32),
 }
 
+/// Enumeration for mouse buttons
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MouseButton {
     Left,
@@ -31,6 +33,7 @@ pub enum MouseButton {
     Other(u32),
 }
 
+/// Something that happened to a window.
 #[derive(Debug)]
 pub enum Event {
     CloseRequested,

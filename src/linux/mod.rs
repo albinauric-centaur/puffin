@@ -1,29 +1,31 @@
+//! Linux support. Prefers Wayland if available, otherwise defaults to X11.
+
 mod wayland;
 mod x11;
-
-use wayland::WaylandWindow;
-use x11::X11Window;
 
 use crate::{Error, Event, RawHandle};
 
 enum Backend {
-    X11(X11Window),
-    Wayland(WaylandWindow),
+    X11(x11::X11Window),
+    Wayland(wayland::WaylandWindow),
 }
 
+/// A native window. It is destroyed when dropped.
 pub struct Window {
     backend: Backend,
 }
 
 impl Window {
+    /// Creates and shows a window with a drawable area of `width` x `height`.
     pub fn new(title: &str, width: u32, height: u32) -> Result<Self, Error> {
         // Prefer wayland when available to avoid compatibility layer latency.
-        let backend = WaylandWindow::new(title, width, height)
+        let backend = wayland::WaylandWindow::new(title, width, height)
             .map(Backend::Wayland)
-            .or_else(|_| X11Window::new(title, width, height).map(Backend::X11))?;
+            .or_else(|_| x11::X11Window::new(title, width, height).map(Backend::X11))?;
         Ok(Self { backend })
     }
 
+    /// Returns the next queued event, or `None` without blocking.
     pub fn poll_event(&mut self) -> Option<Event> {
         match &mut self.backend {
             Backend::X11(w) => w.poll_event(),
@@ -31,6 +33,10 @@ impl Window {
         }
     }
 
+    /// Copies `0x00RRGGBB` pixels, top row first, to the top-left corner.
+    ///
+    /// # Panics
+    /// If `pixels.len()` isn't `width` x `height`.
     pub fn present(&mut self, pixels: &[u32], width: u32, height: u32) {
         match &mut self.backend {
             Backend::X11(w) => w.present(pixels, width, height),
@@ -46,6 +52,7 @@ impl Window {
         }
     }
 
+    /// Returns a tuple containing the `width` and `height` of the `Window`.
     pub fn size(&self) -> (u32, u32) {
         match &self.backend {
             Backend::X11(w) => w.size(),
