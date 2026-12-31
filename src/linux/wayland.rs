@@ -2,7 +2,7 @@ pub struct WaylandWindow;
 use crate::Event;
 
 impl WaylandWindow {
-    pub fn new() -> Option<Self> {
+    pub fn new(_title: &str, _width: u32, _height: u32) -> Option<Self> {
         None
     }
 

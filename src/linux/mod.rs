@@ -16,11 +16,11 @@ pub struct Window {
 }
 
 impl Window {
-    pub fn new() -> Option<Self> {
+    pub fn new(title: &str, width: u32, height: u32) -> Option<Self> {
         // Prefer wayland when available to avoid compatibility layer latency.
-        let backend = WaylandWindow::new()
+        let backend = WaylandWindow::new(title, width, height)
             .map(Backend::Wayland)
-            .or_else(|| X11Window::new().map(Backend::X11))?;
+            .or_else(|| X11Window::new(title, width, height).map(Backend::X11))?;
         Some(Self { backend })
     }
 

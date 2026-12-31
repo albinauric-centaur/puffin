@@ -2,8 +2,9 @@ use puffin::{Event, Key, Window};
 use std::{thread, time::Duration};
 
 fn main() {
-    let mut window = Window::new().expect("Can't open window.");
     let (mut width, mut height) = (800u32, 600u32);
+    let mut window =
+        Window::new("Puffin Example Window", width, height).expect("Can't open window.");
     let mut pixels = Vec::new();
 
     'running: loop {

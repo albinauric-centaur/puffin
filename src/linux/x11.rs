@@ -1,4 +1,4 @@
-use std::ffi::{c_char, c_int, c_long, c_uint, c_ulong, c_void};
+use std::ffi::{CString, c_char, c_int, c_long, c_uint, c_ulong, c_void};
 
 use crate::{Event, Key, RawHandle};
 
@@ -73,6 +73,7 @@ unsafe extern "C" {
         height: c_uint,
     ) -> c_int;
     fn XFree(data: *mut c_void) -> c_int;
+    fn XStoreName(display: *mut c_void, window: c_ulong, name: *const c_char) -> c_int;
 }
 
 #[repr(C)]
@@ -143,7 +144,15 @@ pub struct X11Window {
 }
 
 impl X11Window {
-    pub fn new() -> Option<Self> {
+    pub fn new(title: &str, width: u32, height: u32) -> Option<Self> {
+        // X11 rejects zero-sized windows; CString rejects interior NULs
+        if width == 0 || height == 0 {
+            eprintln!("Window is zero-sized.");
+            return None;
+        }
+
+        // TODO: offer better error message here.
+        let title = CString::new(title).ok()?;
         let display = unsafe { XOpenDisplay(std::ptr::null()) };
 
         if display.is_null() {
@@ -152,7 +161,8 @@ impl X11Window {
 
         let (window, wm_delete) = unsafe {
             let root = XDefaultRootWindow(display);
-            let window = XCreateSimpleWindow(display, root, 0, 0, 800, 600, 0, 0, 0);
+            let window = XCreateSimpleWindow(display, root, 0, 0, width, height, 0, 0, 0);
+            XStoreName(display, window, title.as_ptr());
             let mut wm_delete = XInternAtom(display, c"WM_DELETE_WINDOW".as_ptr(), 0);
             XSetWMProtocols(display, window, &mut wm_delete, 1);
             XSelectInput(display, window, EVENT_MASK);
