@@ -4,6 +4,12 @@ mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::Window;
 
+#[cfg(target_os = "windows")]
+mod windows;
+
+#[cfg(target_os = "windows")]
+pub use windows::Window;
+
 /// Enumeration for keys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
@@ -68,6 +74,8 @@ pub enum Error {
     InvalidSize,
     /// Title contained a NUL byte.
     InvalidTitle,
+    /// OS refused to create the window.
+    CreationFailed,
 }
 
 impl std::fmt::Display for Error {
@@ -76,6 +84,7 @@ impl std::fmt::Display for Error {
             Error::NoDisplay => "Could not connect to a display server.",
             Error::InvalidSize => "Window width and height must be non-zero.",
             Error::InvalidTitle => "Window title contains a NUL byte.",
+            Error::CreationFailed => "OS refused to create the window.",
         })
     }
 }
