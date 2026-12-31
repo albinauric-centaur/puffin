@@ -105,6 +105,8 @@ unsafe extern "system" {
     ) -> Handle;
     fn DefWindowProcW(hwnd: Handle, msg: u32, wparam: usize, lparam: isize) -> isize;
     fn DestroyWindow(hwnd: Handle) -> i32;
+    fn SetCapture(hwnd: Handle) -> Handle;
+    fn ReleaseCapture() -> i32;
     fn ShowWindow(hwnd: Handle, cmd: i32) -> i32;
     fn AdjustWindowRect(rect: *mut Rect, style: u32, menu: i32) -> i32;
     fn SetWindowLongPtrW(hwnd: Handle, index: i32, value: isize) -> isize;
@@ -181,6 +183,7 @@ unsafe extern "system" fn wnd_proc(hwnd: Handle, msg: u32, wparam: usize, lparam
                     (*state).events.push_back(Event::MouseMoved { x, y });
                 }
                 WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
+                    SetCapture(hwnd);
                     let (x, y) = position(lparam);
                     let button = translate_button(msg);
                     (*state)
@@ -188,6 +191,11 @@ unsafe extern "system" fn wnd_proc(hwnd: Handle, msg: u32, wparam: usize, lparam
                         .push_back(Event::MousePressed { button, x, y });
                 }
                 WM_LBUTTONUP | WM_RBUTTONUP | WM_MBUTTONUP => {
+                    // wparam flags the buttons still held (left, right, middle)
+                    if wparam & (0x01 | 0x02 | 0x10) == 0 {
+                        ReleaseCapture();
+                    }
+
                     let (x, y) = position(lparam);
                     let button = translate_button(msg);
                     (*state)
