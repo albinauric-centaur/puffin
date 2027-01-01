@@ -204,7 +204,7 @@ unsafe extern "system" fn wnd_proc(hwnd: Handle, msg: u32, wparam: usize, lparam
                     if (0xD800..0xDC00).contains(&unit) {
                         (*state).high_surrogate = Some(unit);
                     } else {
-                        let units = (*state).high_surrogate.take().into_inter().chain([unit]);
+                        let units = (*state).high_surrogate.take().into_iter().chain([unit]);
                         for c in char::decode_utf16(units).flatten() {
                             if !c.is_control() {
                                 (*state).events.push_back(Event::TextInput(c));
