@@ -82,4 +82,13 @@ impl Window {
             Backend::Wayland(w) => w.set_title(title),
         }
     }
+
+    /// Switches between fullscreen and windowed mode. A `Resized` event
+    /// follows if the size changes. On X11, the window manager may ignore the request.
+    pub fn set_fullscreen(&mut self, fullscreen: bool) {
+        match &mut self.backend {
+            Backend::X11(w) => w.set_fullscreen(fullscreen),
+            Backend::Wayland(w) => w.set_fullscreen(fullscreen),
+        }
+    }
 }

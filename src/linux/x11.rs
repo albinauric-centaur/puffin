@@ -136,6 +136,13 @@ unsafe extern "C" {
         keysym: *mut c_ulong,
         status: *mut c_int,
     ) -> c_int;
+    fn XSendEvent(
+        display: *mut c_void,
+        window: c_ulong,
+        propagate: c_int,
+        mask: c_long,
+        event: *mut XEvent,
+    ) -> c_int;
 }
 
 /// Sent by the window manager, here to report a close request.
@@ -488,6 +495,30 @@ impl X11Window {
             let text = String::from_utf8_lossy(&buffer[..len as usize]);
             let chars = text.chars().filter(|c| !c.is_control());
             self.pending.extend(chars.map(Event::TextInput));
+        }
+    }
+
+    pub fn set_fullscreen(&mut self, fullscreen: bool) {
+        unsafe {
+            let state = XInternAtom(self.display, c"_NET_WM_STATE".as_ptr(), 0);
+            let full = XInternAtom(self.display, c"_NET_WM_STATE_FULLSCREEN".as_ptr(), 0);
+            let mut event = XEvent { pad: [0; 24] };
+
+            event.client_message = XClientMessageEvent {
+                kind: CLIENT_MESSAGE,
+                serial: 0,
+                send_event: 1,
+                display: self.display,
+                window: self.window,
+                message_type: state,
+                format: 32,
+                data: [fullscreen as c_long, full as c_long, 0, 1, 0],
+            };
+
+            // Window manager lsitens for this on the root window
+            let root = XDefaultRootWindow(self.display);
+            XSendEvent(self.display, root, 0, (1 << 19) | (1 << 20), &mut event);
+            XFlush(self.display);
         }
     }
 }

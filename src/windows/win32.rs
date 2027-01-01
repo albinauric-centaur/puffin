@@ -41,6 +41,10 @@ const WM_MOUSEHWHEEL: u32 = 0x020E;
 /// through 1607, and System Aware on Windows Vista through 8. TODO.
 const PER_MONITOR_AWARE_V2: isize = -4;
 
+const GWL_STYLE: i32 = -16;
+const MONITOR_NEAREST: u32 = 2;
+const SWP_FRAMECHANGED: u32 = 0x0020;
+
 #[repr(C)]
 struct WndClass {
     style: u32,
@@ -65,12 +69,21 @@ struct Msg {
     pt: [i32; 2],
 }
 
+#[derive(Clone, Copy)]
 #[repr(C)]
 struct Rect {
     left: i32,
     top: i32,
     right: i32,
     bottom: i32,
+}
+
+#[repr(C)]
+struct MonitorInfo {
+    size: u32,
+    monitor: Rect,
+    work: Rect,
+    flags: u32,
 }
 
 #[repr(C)]
@@ -136,6 +149,18 @@ unsafe extern "system" {
     fn ReleaseDC(hwnd: Handle, dc: Handle) -> i32;
     fn SetWindowTextW(hwnd: Handle, text: *const u16) -> i32;
     fn TranslateMessage(msg: *const Msg) -> i32;
+    fn GetWindowRect(hwnd: Handle, rect: *mut Rect) -> i32;
+    fn MonitorFromWindow(hwnd: Handle, flags: u32) -> Handle;
+    fn GetMonitorInfoW(monitor: Handle, info: *mut MonitorInfo) -> i32;
+    fn SetWindowPos(
+        hwnd: Handle,
+        after: Handle,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        flags: u32,
+    ) -> i32;
 }
 
 #[link(name = "gdi32")]
@@ -267,6 +292,7 @@ unsafe extern "system" fn wnd_proc(hwnd: Handle, msg: u32, wparam: usize, lparam
 pub struct Window {
     hwnd: Handle,
     state: *mut State,
+    restore: Option<Rect>, // Position before going fullsreen. None when windowed.
 }
 
 impl Window {
@@ -358,7 +384,11 @@ impl Window {
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, state as isize);
             ShowWindow(hwnd, SW_SHOW);
 
-            Ok(Self { hwnd, state })
+            Ok(Self {
+                hwnd,
+                state,
+                restore: None,
+            })
         }
     }
 
@@ -467,6 +497,46 @@ impl Window {
         unsafe { SetWindowTextW(self.hwnd, title.as_ptr()) };
 
         Ok(())
+    }
+
+    /// Switches between fullscreen and windowed mode. A `Resized` event follows
+    /// if the size changes.
+    pub fn set_fullscreen(&mut self, fullscreen: bool) {
+        if fullscreen == self.restore.is_some() {
+            return;
+        }
+
+        unsafe {
+            let style = GetWindowLongPtrW(self.hwnd, GWL_STYLE);
+            let frame = WS_OVERLAPPEDWINDOW as isize;
+            let (style, rect) = if fullscreen {
+                let mut old: Rect = std::mem::zeroed();
+                GetWindowRect(self.hwnd, &mut old);
+
+                let mut info: MonitorInfo = std::mem::zeroed();
+                info.size = size_of::<MonitorInfo>() as u32;
+                GetMonitorInfoW(MonitorFromWindow(self.hwnd, MONITOR_NEAREST), &mut info);
+
+                self.restore = Some(old);
+                (style & !frame, info.monitor)
+            } else {
+                let Some(old) = self.restore.take() else {
+                    return;
+                };
+                (style | frame, old)
+            };
+
+            SetWindowLongPtrW(self.hwnd, GWL_STYLE, style);
+            SetWindowPos(
+                self.hwnd,
+                null_mut(),
+                rect.left,
+                rect.top,
+                rect.right - rect.left,
+                rect.bottom - rect.top,
+                SWP_FRAMECHANGED,
+            );
+        }
     }
 }
 

@@ -25,4 +25,8 @@ impl WaylandWindow {
     pub fn set_title(&mut self, _title: &str) -> Result<(), Error> {
         unimplemented!()
     }
+
+    pub fn set_fullscreen(&mut self, fullscreen: bool) {
+        unimplemented!()
+    }
 }
