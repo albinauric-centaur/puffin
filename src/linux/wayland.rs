@@ -26,7 +26,7 @@ impl WaylandWindow {
         unimplemented!()
     }
 
-    pub fn set_fullscreen(&mut self, fullscreen: bool) {
+    pub fn set_fullscreen(&mut self, _fullscreen: bool) {
         unimplemented!()
     }
 }
