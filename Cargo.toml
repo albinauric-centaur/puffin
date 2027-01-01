@@ -1,6 +1,9 @@
 [package]
 name = "puffin"
 version = "0.1.0"
+description = "Small windowing library"
+readme = "README.md"
+repository = "https://github.com/albinauric-centaur/puffin.git"
 edition = "2024"
 
 [dependencies]

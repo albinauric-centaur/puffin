@@ -1,7 +1,7 @@
 use puffin::{Event, Key, Window};
 
 fn main() {
-    let mut window = Window::new("Café 窓", 800, 600).expect("Can't open window.");
+    let mut window = Window::new("Puffin Café 窓", 800, 600).expect("Can't open window.");
 
     let mut fullscreen = false;
     loop {
