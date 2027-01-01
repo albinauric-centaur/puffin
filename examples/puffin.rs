@@ -21,7 +21,12 @@ fn main() {
 
         let (width, height) = window.size();
         pixels.resize(width as usize * height as usize, 0);
-        pixels.fill(0x780606);
+
+        for (i, pixel) in pixels.iter_mut().enumerate() {
+            let (x, y) = (i * width as usize, i / width as usize);
+            *pixel = if (x + y) % 2 == 0 { 0x00FF_FFFF } else { 0 };
+        }
+
         window.present(&pixels, width, height);
         thread::sleep(Duration::from_millis(16));
     }

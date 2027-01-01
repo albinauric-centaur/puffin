@@ -33,6 +33,12 @@ const WM_MBUTTONUP: u32 = 0x0208;
 const WM_MOUSEWHEEL: u32 = 0x020A;
 const WM_MOUSEHWHEEL: u32 = 0x020E;
 
+/// NOTE: THIS REQUIRES WINDOWS 10 VERSION 1703 (RELEASE: 2017).
+/// Ideally should fallback to previous awareness modes such as
+/// Per-Monitor v2 on Windows 10 1703+, Per-Monitor v1 on Windows 8.1
+/// through 1607, and System Aware on Windows Vista through 8. TODO.
+const PER_MONITOR_AWARE_V2: isize = -4;
+
 #[repr(C)]
 struct WndClass {
     style: u32,
@@ -108,7 +114,16 @@ unsafe extern "system" {
     fn SetCapture(hwnd: Handle) -> Handle;
     fn ReleaseCapture() -> i32;
     fn ShowWindow(hwnd: Handle, cmd: i32) -> i32;
-    fn AdjustWindowRect(rect: *mut Rect, style: u32, menu: i32) -> i32;
+    fn SetProcessDpiAwarenessContext(ctx: isize) -> i32;
+    fn GetDpiForSystem() -> u32;
+    fn GetClientRect(hwnd: Handle, rect: *mut Rect) -> i32;
+    fn AdjustWindowRectExForDpi(
+        rect: *mut Rect,
+        style: u32,
+        menu: i32,
+        ex_style: u32,
+        dpi: u32,
+    ) -> i32;
     fn SetWindowLongPtrW(hwnd: Handle, index: i32, value: isize) -> isize;
     fn GetWindowLongPtrW(hwnd: Handle, index: i32) -> isize;
     fn LoadCursorW(instance: Handle, name: *const u16) -> Handle;
@@ -253,6 +268,9 @@ impl Window {
         let class_name: Vec<u16> = "puffin\0".encode_utf16().collect();
 
         unsafe {
+            // Process-wide. Harmlessly fails if it was already set
+            SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2);
+
             let instance = GetModuleHandleW(std::ptr::null());
             let class = WndClass {
                 style: 0,
@@ -277,7 +295,7 @@ impl Window {
                 right: width as i32,
                 bottom: height as i32,
             };
-            AdjustWindowRect(&mut rect, WS_OVERLAPPEDWINDOW, 0);
+            AdjustWindowRectExForDpi(&mut rect, WS_OVERLAPPEDWINDOW, 0, 0, GetDpiForSystem());
 
             let hwnd = CreateWindowExW(
                 0,
@@ -297,6 +315,16 @@ impl Window {
             if hwnd.is_null() {
                 return Err(Error::CreationFailed);
             }
+
+            // The actual size can differ, e.g. on a monitor with another scale.
+            let mut client = Rect {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
+            GetClientRect(hwnd, &mut client);
+            let (width, height) = (client.right as u32, client.bottom as u32);
 
             let state = Box::into_raw(Box::new(State {
                 events: VecDeque::new(),
