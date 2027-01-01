@@ -22,6 +22,7 @@ const WM_SETFOCUS: u32 = 0x0007;
 const WM_KILLFOCUS: u32 = 0x0008;
 const WM_KEYDOWN: u32 = 0x0100;
 const WM_KEYUP: u32 = 0x0101;
+const WM_CHAR: u32 = 0x0102;
 const WM_SYSKEYDOWN: u32 = 0x0104; // Alt and keys held with Alt.
 const WM_SYSKEYUP: u32 = 0x0105;
 const WM_MOUSEMOVE: u32 = 0x0200;
@@ -134,6 +135,7 @@ unsafe extern "system" {
     fn GetDC(hwnd: Handle) -> Handle;
     fn ReleaseDC(hwnd: Handle, dc: Handle) -> i32;
     fn SetWindowTextW(hwnd: Handle, text: *const u16) -> i32;
+    fn TranslateMessage(msg: *const Msg) -> i32;
 }
 
 #[link(name = "gdi32")]
@@ -163,6 +165,7 @@ struct State {
     // Leftover wheel movement; One notch is 120 units
     wheel_x: i32,
     wheel_y: i32,
+    high_surrogate: Option<u16>,
 }
 
 unsafe extern "system" fn wnd_proc(hwnd: Handle, msg: u32, wparam: usize, lparam: isize) -> isize {
@@ -194,6 +197,20 @@ unsafe extern "system" fn wnd_proc(hwnd: Handle, msg: u32, wparam: usize, lparam
                     (*state).events.push_back(Event::KeyReleased {
                         key: translate_key(wparam),
                     });
+                }
+                WM_CHAR => {
+                    // Characters outside the BMP arrive as two messages
+                    let unit = wparam as u16;
+                    if (0xD800..0xDC00).contains(&unit) {
+                        (*state).high_surrogate = Some(unit);
+                    } else {
+                        let units = (*state).high_surrogate.take().into_inter().chain([unit]);
+                        for c in char::decode_utf16(units).flatten() {
+                            if !c.is_control() {
+                                (*state).events.push_back(Event::TextInput(c));
+                            }
+                        }
+                    }
                 }
                 WM_MOUSEMOVE => {
                     let (x, y) = position(lparam);
@@ -335,6 +352,7 @@ impl Window {
                 height,
                 wheel_x: 0,
                 wheel_y: 0,
+                high_surrogate: None,
             }));
 
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, state as isize);
@@ -357,6 +375,7 @@ impl Window {
                     return Event::CloseRequested;
                 }
 
+                TranslateMessage(&msg); // Produces WM_CHAR.
                 DispatchMessageW(&msg);
             }
         }
@@ -370,6 +389,7 @@ impl Window {
         unsafe {
             let mut msg: Msg = std::mem::zeroed();
             while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
+                TranslateMessage(&msg); // Produces WM_CHAR.
                 DispatchMessageW(&msg);
             }
 

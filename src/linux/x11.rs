@@ -7,16 +7,19 @@
 //! - Each window owns its own display connection, so every event read from it is treated as beloning to that window.
 //! - Xlib's default error handler is in place, which exits the process.
 
+use std::collections::VecDeque;
 use std::ffi::{CStr, CString, c_char, c_int, c_long, c_uint, c_ulong, c_void};
 
 use crate::{Error, Event, Key, MouseButton, RawHandle};
 
 // Event type codes from `X11/X.h`.
+const LC_CTYPE: c_int = 0;
 const KEY_PRESS: c_int = 2;
 const KEY_RELEASE: c_int = 3;
 const BUTTON_PRESS: c_int = 4;
 const BUTTON_RELEASE: c_int = 5;
 const MOTION_NOTIFY: c_int = 6;
+const IM_STYLE: c_ulong = 0x0008 | 0x0400;
 const FOCUS_IN: c_int = 9;
 const FOCUS_OUT: c_int = 10;
 const EXPOSE: c_int = 12;
@@ -32,6 +35,10 @@ const EVENT_MASK: c_long =
 
 /// `XImage` format with whole pixels stored together.
 const Z_PIXMAP: c_int = 2;
+
+unsafe extern "C" {
+    fn setlocale(category: c_int, locale: *const c_char) -> *mut c_char;
+}
 
 #[link(name = "X11")]
 unsafe extern "C" {
@@ -107,6 +114,27 @@ unsafe extern "C" {
         mode: c_int,
         data: *const u8,
         count: c_int,
+    ) -> c_int;
+    fn XSetLocaleModifiers(modifiers: *const c_char) -> *mut c_char;
+    fn XOpenIM(
+        display: *mut c_void,
+        db: *mut c_void,
+        name: *mut c_char,
+        class: *mut c_char,
+    ) -> *mut c_void;
+    fn XCloseIM(im: *mut c_void) -> c_int;
+    fn XCreateIC(im: *mut c_void, ...) -> *mut c_void;
+    fn XDestroyIC(ic: *mut c_void);
+    fn XSetICFocus(ic: *mut c_void);
+    fn XUnsetICFocus(ic: *mut c_void);
+    fn XFilterEvent(event: *mut XEvent, window: c_ulong) -> c_int;
+    fn Xutf8LookupString(
+        ic: *mut c_void,
+        event: *mut XInputEvent,
+        buffer: *mut c_char,
+        bytes: c_int,
+        keysym: *mut c_ulong,
+        status: *mut c_int,
     ) -> c_int;
 }
 
@@ -189,6 +217,9 @@ pub struct X11Window {
     width: u32,
     /// Last known height, used to filter out moves in `ConfigureNotify`.
     height: u32,
+    im: *mut c_void,
+    ic: *mut c_void,
+    pending: VecDeque<Event>,
 }
 
 impl X11Window {
@@ -224,19 +255,46 @@ impl X11Window {
             (window, wm_delete)
         };
 
+        let (im, ic) = unsafe {
+            setlocale(LC_CTYPE, c"".as_ptr());
+            XSetLocaleModifiers(c"".as_ptr());
+
+            let null = std::ptr::null_mut();
+            let im = XOpenIM(display, null, std::ptr::null_mut(), std::ptr::null_mut());
+            let ic = if im.is_null() {
+                std::ptr::null_mut()
+            } else {
+                XCreateIC(
+                    im,
+                    c"inputStyle".as_ptr(),
+                    IM_STYLE,
+                    c"clientWindow".as_ptr(),
+                    window,
+                    c"focusWindow".as_ptr(),
+                    window,
+                    std::ptr::null_mut::<c_void>(),
+                )
+            };
+
+            (im, ic)
+        };
+
         Ok(Self {
             display,
             window,
             wm_delete,
             width,
             height,
+            im,
+            ic,
+            pending: VecDeque::new(),
         })
     }
 
     /// Handles one queued event without blocking. May return `Some(Event::Other)` for events that
     /// aren't translated.
     pub fn poll_event(&mut self) -> Option<Event> {
-        if unsafe { XPending(self.display) } > 0 {
+        if !self.pending.is_empty() || unsafe { XPending(self.display) } > 0 {
             Some(self.wait_event())
         } else {
             None
@@ -245,9 +303,27 @@ impl X11Window {
 
     /// Blocks for one X event and translates it.
     pub fn wait_event(&mut self) -> Event {
+        if let Some(event) = self.pending.pop_front() {
+            return event;
+        }
+
         unsafe {
             let mut event = XEvent { pad: [0; 24] };
             XNextEvent(self.display, &mut event);
+
+            // The input method may consume events, e.g. dead keys.
+            if XFilterEvent(&mut event, 0) != 0 {
+                return Event::Other;
+            }
+
+            if event.kind == KEY_PRESS {
+                self.queue_text(&mut event.input);
+
+                // Keycode 0 means the event only carries composed text.
+                if event.input.detail == 0 {
+                    return self.pending.pop_front().unwrap_or(Event::Other);
+                }
+            }
 
             // SAFETY: each union member read below matches `event.kind`.
             match event.kind {
@@ -294,8 +370,20 @@ impl X11Window {
                 CLIENT_MESSAGE if event.client_message.data[0] as c_ulong == self.wm_delete => {
                     Event::CloseRequested
                 }
-                FOCUS_IN => Event::FocusGained,
-                FOCUS_OUT => Event::FocusLost,
+                FOCUS_IN => {
+                    if !self.ic.is_null() {
+                        XSetICFocus(self.ic);
+                    }
+
+                    Event::FocusGained
+                }
+                FOCUS_OUT => {
+                    if !self.ic.is_null() {
+                        XUnsetICFocus(self.ic);
+                    }
+
+                    Event::FocusLost
+                }
                 EXPOSE => Event::RedrawRequested,
                 _ => Event::Other,
             }
@@ -369,11 +457,52 @@ impl X11Window {
 
         Ok(())
     }
+
+    /// Queues a `TextInput` for each character this key press typed.
+    fn queue_text(&mut self, event: &mut XInputEvent) {
+        if self.ic.is_null() {
+            return;
+        }
+
+        let mut buffer = vec![0u8; 64];
+        let (mut keysym, mut status) = (0, 0);
+        let mut lookup = |buffer: &mut Vec<u8>, status: &mut c_int| unsafe {
+            Xutf8LookupString(
+                self.ic,
+                event,
+                buffer.as_mut_ptr().cast(),
+                buffer.len() as c_int,
+                &mut keysym,
+                status,
+            )
+        };
+
+        let mut len = lookup(&mut buffer, &mut status);
+        if status == -1 {
+            // Buffer too small. len is the size needed.
+            buffer.resize(len as usize, 0);
+            len = lookup(&mut buffer, &mut status);
+        }
+
+        if status == 2 || status == 4 {
+            let text = String::from_utf8_lossy(&buffer[..len as usize]);
+            let chars = text.chars().filter(|c| !c.is_control());
+            self.pending.extend(chars.map(Event::TextInput));
+        }
+    }
 }
 
 impl Drop for X11Window {
     fn drop(&mut self) {
         unsafe {
+            if !self.ic.is_null() {
+                XDestroyIC(self.ic);
+            }
+
+            if !self.im.is_null() {
+                XCloseIM(self.im);
+            }
+
             XDestroyWindow(self.display, self.window);
             XCloseDisplay(self.display);
         }

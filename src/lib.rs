@@ -102,6 +102,10 @@ pub enum Event {
     /// Part or all of the window needs repainting. Call `present` again.
     /// May arrive several times in a row.
     RedrawRequested,
+    /// A character was typed, respecting layout, Shift, and composition.
+    /// Use this for text fields. Control characters such as Enter and Backspace,
+    /// are reported only through `KeyPressed`.
+    TextInput(char),
     /// An event the library does not translate yet. Safe to ignore.
     Other,
 }
