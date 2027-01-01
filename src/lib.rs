@@ -48,7 +48,7 @@ pub enum MouseButton {
 /// Input and window changes, returned by `Window::wait_event` and `Window::poll_event`.
 ///
 /// Positions and sizes are in pixels. Positions are relative to the top-left of the drawable area, with `y` increasing downward.
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum Event {
     /// The user requested to close the window, for example with the close button. `Window` stays open until it is dropped.
     CloseRequested,
