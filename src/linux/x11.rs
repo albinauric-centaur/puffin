@@ -529,10 +529,16 @@ fn keysym_to_key(sym: u32) -> Key {
         0xffe9 | 0xffea => Key::Alt,
         0xff0d => Key::Enter,
         0xff1b => Key::Escape,
+        0xff50 => Key::Home,
         0xff51 => Key::Left,
         0xff52 => Key::Up,
         0xff53 => Key::Right,
         0xff54 => Key::Down,
+        0xff55 => Key::PageUp,
+        0xff56 => Key::PageDown,
+        0xff57 => Key::End,
+        0xff63 => Key::Insert,
+        0xffff => Key::Delete,
         _ => Key::Unknown(sym),
     }
 }
@@ -583,6 +589,6 @@ mod tests {
 
     #[test]
     fn keeps_unknown_codes() {
-        assert_eq!(keysym_to_key(0xffff), Key::Unknown(0xffff));
+        assert_eq!(keysym_to_key(0x1234), Key::Unknown(0x1234));
     }
 }

@@ -27,6 +27,12 @@ pub enum Key {
     Right,
     Up,
     Down,
+    Delete,
+    Insert,
+    Home,
+    End,
+    PageUp,
+    PageDown,
     Unknown(u32),
 }
 
