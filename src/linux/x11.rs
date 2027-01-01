@@ -17,17 +17,18 @@ const KEY_RELEASE: c_int = 3;
 const BUTTON_PRESS: c_int = 4;
 const BUTTON_RELEASE: c_int = 5;
 const MOTION_NOTIFY: c_int = 6;
-const CONFIGURE_NOTIFY: c_int = 22;
-const CLIENT_MESSAGE: c_int = 33;
 const FOCUS_IN: c_int = 9;
 const FOCUS_OUT: c_int = 10;
+const EXPOSE: c_int = 12;
+const CONFIGURE_NOTIFY: c_int = 22;
+const CLIENT_MESSAGE: c_int = 33;
 
 /// Events to subscribe to. In bit order: key press(0), key release (1),
-/// button press (2), button release (3), cursor motion (6),
+/// button press (2), button release (3), cursor motion (6), exposure (15),
 /// structure changes (17) and focus changes (21).
 /// The close button is requested separately through `XSetWMProtocols`.
 const EVENT_MASK: c_long =
-    (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 6) | (1 << 17) | (1 << 21);
+    (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 6) | (1 << 15) | (1 << 17) | (1 << 21);
 
 /// `XImage` format with whole pixels stored together.
 const Z_PIXMAP: c_int = 2;
@@ -295,6 +296,7 @@ impl X11Window {
                 }
                 FOCUS_IN => Event::FocusGained,
                 FOCUS_OUT => Event::FocusLost,
+                EXPOSE => Event::RedrawRequested,
                 _ => Event::Other,
             }
         }

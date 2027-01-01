@@ -16,6 +16,7 @@ const SW_SHOW: i32 = 5;
 const PM_REMOVE: u32 = 1;
 const IDC_ARROW: usize = 32512;
 const SRCCOPY: u32 = 0x00CC_0020;
+const WM_PAINT: u32 = 0x000F;
 
 const WM_SETFOCUS: u32 = 0x0007;
 const WM_KILLFOCUS: u32 = 0x0008;
@@ -235,6 +236,8 @@ unsafe extern "system" fn wnd_proc(hwnd: Handle, msg: u32, wparam: usize, lparam
                         (*state).events.push_back(Event::MouseScrolled { dx, dy });
                     }
                 }
+                // No return: DefWindowProcW then marks the window as painted.
+                WM_PAINT => (*state).events.push_back(Event::RedrawRequested),
                 _ => {}
             }
         }

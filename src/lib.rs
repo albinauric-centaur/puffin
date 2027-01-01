@@ -99,6 +99,9 @@ pub enum Event {
         /// New height.
         height: u32,
     },
+    /// Part or all of the window needs repainting. Call `present` again.
+    /// May arrive several times in a row.
+    RedrawRequested,
     /// An event the library does not translate yet. Safe to ignore.
     Other,
 }
