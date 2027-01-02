@@ -7,6 +7,7 @@ use std::ptr::null_mut;
 use crate::{Error, Event};
 
 const GET_REGISTRY: u32 = 1; // wl_display request opcode.
+const RTLD_NOW: c_int = 2;
 
 #[repr(C)]
 struct Interface {
@@ -19,31 +20,17 @@ struct RegistryListener {
     global_remove: unsafe extern "C" fn(*mut c_void, *mut c_void, u32),
 }
 
-#[link(name = "wayland-client")]
 unsafe extern "C" {
-    static wl_registry_interface: Interface;
-    fn wl_display_connect(name: *const c_char) -> *mut c_void;
-    fn wl_display_disconnect(display: *mut c_void);
-    fn wl_display_roundtrip(display: *mut c_void) -> c_int;
-    fn wl_proxy_get_version(proxy: *mut c_void) -> u32;
-    fn wl_proxy_marshal_flags(
-        proxy: *mut c_void,
-        opcode: u32,
-        interface: *const Interface,
-        version: u32,
-        flags: u32,
-        ...
-    ) -> *mut c_void;
-    fn wl_proxy_add_listener(
-        proxy: *mut c_void,
-        listener: *const c_void,
-        data: *mut c_void,
-    ) -> c_int;
-    fn wl_proxy_destroy(proxy: *mut c_void);
+    fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;
+    fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+    fn dlclose(handle: *mut c_void) -> c_int;
 }
 
 /// Numeric name, interface, and version of each global.
 type Globals = Vec<(u32, String, u32)>;
+
+type MarshalFlags =
+    unsafe extern "C" fn(*mut c_void, u32, *const Interface, u32, u32, ...) -> *mut c_void;
 
 unsafe extern "C" fn on_global(
     data: *mut c_void,
@@ -68,36 +55,98 @@ static LISTENER: RegistryListener = RegistryListener {
 
 /// Returns `None` if there is no Wayland compositor to talk to.
 fn discover() -> Option<Globals> {
+    let wl = Wayland::load()?;
     let mut globals = Globals::new();
     unsafe {
-        let display = wl_display_connect(std::ptr::null());
+        let display = (wl.connect_func)(std::ptr::null());
         if display.is_null() {
             return None;
         }
 
-        let registry = wl_proxy_marshal_flags(
+        let registry = (wl.marshal_flags)(
             display,
             GET_REGISTRY,
-            &wl_registry_interface,
-            wl_proxy_get_version(display),
+            wl.registry_interface,
+            (wl.get_version_func)(display),
             0,
             null_mut::<c_void>(),
         );
         if registry.is_null() {
-            wl_display_disconnect(display);
+            (wl.disconnect_func)(display);
             return None;
         }
 
-        wl_proxy_add_listener(
+        (wl.add_listener_func)(
             registry,
             (&raw const LISTENER).cast(),
             (&raw mut globals).cast(),
         );
 
-        let status = wl_display_roundtrip(display);
-        wl_proxy_destroy(registry);
-        wl_display_disconnect(display);
+        let status = (wl.roundtrip_func)(display);
+        (wl.proxy_destroy_func)(registry);
+        (wl.disconnect_func)(display);
         (status >= 0).then_some(globals)
+    }
+}
+
+/// libwayland-client, loaded at runtime and closed on drop.
+struct Wayland {
+    handle: *mut c_void,
+    registry_interface: *const Interface,
+    connect_func: unsafe extern "C" fn(*const c_char) -> *mut c_void,
+    disconnect_func: unsafe extern "C" fn(*mut c_void),
+    roundtrip_func: unsafe extern "C" fn(*mut c_void) -> c_int,
+    get_version_func: unsafe extern "C" fn(*mut c_void) -> u32,
+    marshal_flags: MarshalFlags,
+    add_listener_func: unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void) -> c_int,
+    proxy_destroy_func: unsafe extern "C" fn(*mut c_void),
+}
+
+/// # Safety
+/// `T` must be the pointer type that matches the symbol.
+unsafe fn symbol<T: Copy>(handle: *mut c_void, name: &CStr) -> Option<T> {
+    assert_eq!(size_of::<T>(), size_of::<*mut c_void>());
+    let ptr = unsafe { dlsym(handle, name.as_ptr()) };
+
+    (!ptr.is_null()).then(|| unsafe { std::mem::transmute_copy(&ptr) })
+}
+
+impl Wayland {
+    fn load() -> Option<Self> {
+        unsafe {
+            let handle = dlopen(c"libwayland-client.so.0".as_ptr(), RTLD_NOW);
+            if handle.is_null() {
+                return None;
+            }
+
+            // The closure allows us to close the lib if any symbol is missing.
+            let load = || {
+                Some(Self {
+                    handle,
+                    registry_interface: symbol(handle, c"wl_registry_interface")?,
+                    connect_func: symbol(handle, c"wl_display_connect")?,
+                    disconnect_func: symbol(handle, c"wl_display_disconnect")?,
+                    roundtrip_func: symbol(handle, c"wl_display_roundtrip")?,
+                    get_version_func: symbol(handle, c"wl_proxy_get_version")?,
+                    marshal_flags: symbol(handle, c"wl_proxy_marshal_flags")?,
+                    add_listener_func: symbol(handle, c"wl_proxy_add_listener")?,
+                    proxy_destroy_func: symbol(handle, c"wl_proxy_destroy")?,
+                })
+            };
+
+            let lib = load();
+            if lib.is_none() {
+                dlclose(handle);
+            }
+
+            lib
+        }
+    }
+}
+
+impl Drop for Wayland {
+    fn drop(&mut self) {
+        unsafe { dlclose(self.handle) };
     }
 }
 
