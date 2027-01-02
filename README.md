@@ -33,10 +33,10 @@ handles for hardware-accelerated rendering.
 puffin = { git = "https://github.com/albinauric-centaur/puffin" }
 ```
 
-On Debian or Ubuntu, building requires the X11 and Wayland development files:
+On Debian or Ubuntu, building requires the X11 development files:
 
 ```sh
-sudo apt install libx11-dev libwayland-dev
+sudo apt install libx11-dev
 ```
 
 ## Quick Start
