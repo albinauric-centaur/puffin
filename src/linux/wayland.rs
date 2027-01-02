@@ -6,6 +6,7 @@ use std::ptr::null_mut;
 
 use crate::{Error, Event};
 
+const REGISTRY_BIND: u32 = 0;
 const GET_REGISTRY: u32 = 1; // wl_display request opcode.
 const RTLD_NOW: c_int = 2;
 
@@ -53,46 +54,12 @@ static LISTENER: RegistryListener = RegistryListener {
     global_remove: on_global_remove,
 };
 
-/// Returns `None` if there is no Wayland compositor to talk to.
-fn discover() -> Option<Globals> {
-    let wl = Wayland::load()?;
-    let mut globals = Globals::new();
-    unsafe {
-        let display = (wl.connect_func)(std::ptr::null());
-        if display.is_null() {
-            return None;
-        }
-
-        let registry = (wl.marshal_flags)(
-            display,
-            GET_REGISTRY,
-            wl.registry_interface,
-            (wl.get_version_func)(display),
-            0,
-            null_mut::<c_void>(),
-        );
-        if registry.is_null() {
-            (wl.disconnect_func)(display);
-            return None;
-        }
-
-        (wl.add_listener_func)(
-            registry,
-            (&raw const LISTENER).cast(),
-            (&raw mut globals).cast(),
-        );
-
-        let status = (wl.roundtrip_func)(display);
-        (wl.proxy_destroy_func)(registry);
-        (wl.disconnect_func)(display);
-        (status >= 0).then_some(globals)
-    }
-}
-
 /// libwayland-client, loaded at runtime and closed on drop.
 struct Wayland {
     handle: *mut c_void,
     registry_interface: *const Interface,
+    compositor_interface: *const Interface,
+    shm_interface: *const Interface,
     connect_func: unsafe extern "C" fn(*const c_char) -> *mut c_void,
     disconnect_func: unsafe extern "C" fn(*mut c_void),
     roundtrip_func: unsafe extern "C" fn(*mut c_void) -> c_int,
@@ -124,6 +91,8 @@ impl Wayland {
                 Some(Self {
                     handle,
                     registry_interface: symbol(handle, c"wl_registry_interface")?,
+                    compositor_interface: symbol(handle, c"wl_compositor_interface")?,
+                    shm_interface: symbol(handle, c"wl_shm_interface")?,
                     connect_func: symbol(handle, c"wl_display_connect")?,
                     disconnect_func: symbol(handle, c"wl_display_disconnect")?,
                     roundtrip_func: symbol(handle, c"wl_display_roundtrip")?,
@@ -150,12 +119,107 @@ impl Drop for Wayland {
     }
 }
 
+/// A compositor connection and the globals a window requires.
+struct Connection {
+    wl: Wayland,
+    display: *mut c_void,
+    compositor: *mut c_void,
+    shm: *mut c_void,
+}
+
+impl Connection {
+    fn open() -> Option<Self> {
+        let wl = Wayland::load()?;
+        let mut globals = Globals::new();
+
+        unsafe {
+            let display = (wl.connect_func)(std::ptr::null());
+            if display.is_null() {
+                return None;
+            }
+
+            // From here on, `Drop` handles cleanup.
+            let mut connection = Self {
+                wl,
+                display,
+                compositor: null_mut(),
+                shm: null_mut(),
+            };
+            let wl = &connection.wl;
+
+            let registry = (wl.marshal_flags)(
+                display,
+                GET_REGISTRY,
+                wl.registry_interface,
+                (wl.get_version_func)(display),
+                0,
+                null_mut::<c_void>(),
+            );
+            if registry.is_null() {
+                return None;
+            }
+
+            (wl.add_listener_func)(
+                registry,
+                (&raw const LISTENER).cast(),
+                (&raw mut globals).cast(),
+            );
+            let status = (wl.roundtrip_func)(display);
+
+            let bind = |wanted: &CStr, interface: *const Interface| {
+                let found = globals
+                    .iter()
+                    .find(|(_, n, _)| n.as_bytes() == wanted.to_bytes());
+                found.map_or(null_mut(), |&(id, ..)| {
+                    // Version 1 is all we need for now.
+                    (wl.marshal_flags)(
+                        registry,
+                        REGISTRY_BIND,
+                        interface,
+                        1,
+                        0,
+                        id,
+                        wanted.as_ptr(),
+                        1u32,
+                        null_mut::<c_void>(),
+                    )
+                })
+            };
+
+            let compositor = bind(c"wl_compositor", wl.compositor_interface);
+            let shm = bind(c"wl_shm", wl.shm_interface);
+
+            // Destroy before `globals` goes away, since the listener points to it.
+            (wl.proxy_destroy_func)(registry);
+
+            connection.compositor = compositor;
+            connection.shm = shm;
+
+            (status >= 0 && !compositor.is_null() && !shm.is_null()).then_some(connection)
+        }
+    }
+}
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        unsafe {
+            for proxy in [self.compositor, self.shm] {
+                if !proxy.is_null() {
+                    (self.wl.proxy_destroy_func)(proxy);
+                }
+            }
+
+            (self.wl.disconnect_func)(self.display);
+        }
+    }
+}
+
 pub struct WaylandWindow;
 
 impl WaylandWindow {
     pub fn new(_title: &str, _width: u32, _height: u32) -> Result<Self, Error> {
         // No window support just yet, so report failure after looking around.
-        let _ = discover();
+        let _ = Connection::open();
         Err(Error::NoDisplay)
     }
 
@@ -190,9 +254,7 @@ mod tests {
 
     #[test]
     #[ignore = "needs a running Wayland compositor"]
-    fn lists_globals() {
-        let globals = discover().expect("No Wayland compositor.");
-        println!("{globals:#?}");
-        assert!(globals.iter().any(|(_, name, _)| name == "wl_compositor"));
+    fn binds_globals() {
+        assert!(Connection::open().is_some());
     }
 }
